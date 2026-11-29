@@ -1248,6 +1248,19 @@ S2~S4 没有做。本 ADR 的整体状态仍是"待评审"(拍板点 1、3 未�
 
 **我(主模型)亲自做的补充自查(2026-11-27)**:逐行读了围栏钩子与路径事件表。`open` 事件的写判定、`os.rename`/`os.symlink` 的 fd 实参跳过、POSIX 相对路径一律拒,均与实测一致;补上仍缺的有审计事件的写类操作 `os.chflags`、`os.setxattr`、`os.removexattr`。**这是作者自查,不是独立复核,不计入 G8 的两轮,也不改变上面「未达 45」的结论。**
 
+### 第五次复核(2026-11-29,zen clink→codex)
+
+**复核者仍是 MiniMax-M3**(它自报;本机 codex 只配了这一个提供方)。gemini 因账号要求 `GOOGLE_CLOUD_PROJECT` 无法使用,未取得结论。**36→38/50,未达 45;这一轮不能当作强模型的独立复核,G8 仍未通过。**
+
+| 说法 | 核实 | 处置 |
+|---|---|---|
+| High:`mmap` 可用只读 fd 建可写映射,绕过围栏 | **不成立**:共享可写映射要求 fd 以可写方式打开(内核 EACCES;本机 Windows 实测 PermissionError),而可写 open 已被围栏拦 | 不改 |
+| High:候选报错原文经 `describe_error` 进模型通道 | 属实但**是有意与旧路径对齐**(同一净化:洗路径/哈希/凭据、限 200 字、仅可打印);旧路径对已批准代码的异常文字也是这么处理。是否改成固定说明是口径选择,记为待定 | 记录,不改 |
+| `taskkill` 返回非 0 时不兜底 | 属实 | 已修 + 测试 |
+| 第二个 `mkdtemp` 在 `try` 之前,失败则泄漏第一个 | 属实,极少见 | 记为残留 |
+| `os.write`/fd 实参(fchmod/ftruncate)拦不住 | 属实,已在「不是安全边界」范围内(S4) | 不改 |
+| 白名单含 PATH/VIRTUAL_ENV,部署时 venv 激活可能带仓库根 | 属实,部署前须核对 | 记为部署核对项 |
+
 ## 宪法守卫的有条件豁免(2026-11-26,用户确认)
 
 **起因**:PR #98 的 `constitution` 检查红了——`tools/check_constitution_history.py::check_executor_completeness` 要求「谁执行候选代码,谁就必须在**同一进程里**对受保护对象(`risk` / `strategies` / `vnpy_*`)做快照与指纹比对」(第四层),而 `scripts/research_candidate_host.py` 在**刻意没有这些包**的进程里 `exec` 候选(A1 验收:候选里 `import risk` 必须失败)。要满足守卫就得把 `risk.constitution` import 进候选进程,正好违背 S1 的目的。**我本地漏跑了这个守卫**(只跑了 `research-guard` 的套件名单;守卫自己的 5 个测试文件我从没跑过,其中 3 条本来会直接报出来)。

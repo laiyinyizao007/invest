@@ -67,7 +67,9 @@ def kill_tree(proc: subprocess.Popen) -> None:
     不直接 import research_api:它是上层,会形成环。"""
     if sys.platform == "win32":
         try:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+            res = subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+            if res.returncode != 0 and proc.poll() is None:
+                proc.kill()                                  # taskkill 失败但宿主还活着:至少杀宿主本身
         except OSError:
             proc.kill()                                      # taskkill 起不来:至少杀掉宿主本身
     else:

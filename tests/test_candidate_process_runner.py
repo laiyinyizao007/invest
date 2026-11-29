@@ -532,3 +532,26 @@ def test_fence_denies_utime_outside_workdir():
     ns = {"__name__": "host_under_test"}
     exec(compile(src, "<host>", "exec"), ns)
     assert {"os.utime", "os.chflags", "os.setxattr", "os.removexattr"} <= ns["_FENCE_PATH_EVENTS"]
+
+
+def test_kill_tree_falls_back_when_taskkill_returns_nonzero(monkeypatch):
+    """taskkill 起来了但返回非 0、宿主仍活着:也要 proc.kill()(第 5 次复核:原先只兜 OSError)。"""
+    monkeypatch.setattr(rcp.sys, "platform", "win32")
+
+    class R:
+        returncode = 128
+
+    monkeypatch.setattr(rcp.subprocess, "run", lambda *a, **k: R())
+    killed = []
+
+    class P:
+        pid = 1
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            killed.append(1)
+
+    rcp.kill_tree(P())
+    assert killed == [1]
