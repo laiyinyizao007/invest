@@ -19,7 +19,9 @@ def clean_state(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_server, "ROOT", tmp_path)
     monkeypatch.setenv("BISHENG_OPENAPI_KEY", "bs-sak-test")
     monkeypatch.setattr(mcp_server, "_kb_problems", lambda: [])        # 知识库过期检测另有专门用例(test_research_kb.py)
-    monkeypatch.setattr(mcp_server.rs, "read_current_product", lambda root: "C15")   # 续跑要求同品种(Issue #94)
+    monkeypatch.setattr(mcp_server.rs, "read_current_product", lambda root: "C15")   # 续跑要求同品种(Issue #101 之后仓库配置里自动批准是开的)
+    # 本文件的用例默认走「人工批准」路径,不能随仓库配置里的开关漂移;要测自动批准的用例各自再打开
+    monkeypatch.setattr(mcp_server, "auto_approve_enabled", lambda: False)
     return tmp_path
 
 
