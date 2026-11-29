@@ -47,7 +47,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
               "approved_dir": "approved",
               "auto_approvals_file": "data/research-control/auto_approvals.json",
               "attempts_file": "data/research/attempts.jsonl"},
-    # 研究沙盒自动批准(Issue #67)。**默认关**;由人在本机改这个文件打开,模型改不了它。
+    # 研究沙盒自动批准(Issue #67)。**代码默认关**(配置缺失/读不到/非布尔一律当关);由人改配置文件打开,模型改不了它。
+    # 注意:仓库自带的 config/research_sandbox.json 自 Issue #101 起写的是 true,且会被 COPY 进容器镜像;MCP 另以数据根(INVEST_ROOT)里的配置优先。
     # 打开后,通过静态筛查的候选由服务端写入**独立账本** auto_approvals.json(via=auto-research)。
     # 该账本**只被研究沙盒读**;运行侧/装载门/实盘准入仍只认人工账 approvals.json。
     "auto_approve": {"enabled": False},
