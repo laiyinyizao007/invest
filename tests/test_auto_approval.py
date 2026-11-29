@@ -46,7 +46,9 @@ def env(tmp_path, monkeypatch):
 
 def test_switch_defaults_off_and_must_be_boolean():
     cfg = rc.load()
-    assert cfg["auto_approve"]["enabled"] is False
+    # **代码里的默认值**仍是关(配置缺失/读不到时 fail-closed);仓库配置文件里是否开,见下面那条测试
+    assert rc.DEFAULTS["auto_approve"] == {"enabled": False}
+    assert isinstance(cfg["auto_approve"]["enabled"], bool)
     broken = json.loads(json.dumps(cfg))
     broken["auto_approve"]["enabled"] = "yes"
     with pytest.raises(rc.ConfigError):
@@ -321,9 +323,11 @@ def test_constants_are_not_drifting_between_config_and_sandbox():
     assert rs.AUTO_APPROVALS_FILE_NAME == rc.AUTO_APPROVALS_FILE_NAME
 
 
-def test_the_repo_config_names_the_switch_explicitly_and_it_is_off():
+def test_the_repo_config_names_the_switch_explicitly_and_it_is_on_by_user_decision():
+    """仓库配置显式写出开关。2026-11-29 用户决定仓库配置打开(原为关);代码默认值仍为关(见上一组测试)。
+    这条钉的是「显式、且是布尔」,值改回关/改成别的需要同时改这里——一眼可见。"""
     cfg = json.loads((ROOT / "config" / "research_sandbox.json").read_text(encoding="utf-8"))
-    assert cfg["auto_approve"] == {"enabled": False}
+    assert cfg["auto_approve"] == {"enabled": True}
 
 
 def test_newest_pending_is_deterministic_on_equal_mtimes(env):

@@ -30,7 +30,7 @@
     "approvals_file": "data/research-control/approvals.json"
   },
   "auto_approve": {
-    "enabled": false
+    "enabled": true
   },
   "screening": {
     "extra_forbidden_modules": [],

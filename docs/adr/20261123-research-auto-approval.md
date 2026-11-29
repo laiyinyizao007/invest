@@ -18,7 +18,7 @@
    - 研究侧读取 `is_approved_sha_any`(人工账 或 自动账命中);两本账**都读、各自核链**,任何一本读不了都 fail-closed(人工账命中也不跳过自动账)。
 2. **运行侧不读自动账**:`trading/`、`risk/approval_ledger.py`、`risk/approved_guard.py`、收菜 `research_collect.py`、准入/晋级相关文件
    一律只认人工账——自动批准的候选没有人读过源码,**不得借此进入装载链路**。有 AST 测试锁住(`tests/test_auto_approval.py`)。
-3. **开关**:`config/research_sandbox.json` 的 `auto_approve.enabled`,**默认 false**;读不到/非布尔一律当关(fail-closed)。
+3. **开关**:`config/research_sandbox.json` 的 `auto_approve.enabled`,**代码默认值 false**(**更新 2026-11-29:仓库配置文件里按用户决定改为 true**,代码默认值与「读不到/非布尔一律当关」不变);读不到/非布尔一律当关(fail-closed)。
    开关是配置文件而不是工具参数,模型不能改;关闭即回到会话内手动贴哈希。
 4. **保留的防线**:静态筛查必须先过;哈希与盘上文件内容绑定(代码改一个字节批准即失效);候选执行窗口的审计钩子不放行写控制目录;链被改/账本读不了 ⇒ 拒绝采信。
 5. **尝试记录** `data/research/attempts.jsonl`(`scripts/research_attempts.py`,哈希链追加):
