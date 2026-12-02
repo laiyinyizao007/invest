@@ -287,6 +287,9 @@ NEVER_DOWNGRADE = (
     "tests/test_sandbox_round26_rules.py",
     # 第 47 轮:核心防线套件——直接调 screen_source / record_approval
     "tests/test_fs_capability_closure.py",
+    # Issue #29:候选格式补丁的用例——它**直接调** screen_source(验证新提示词产出的候选
+    # 真的过静态筛查),改断言 = 削弱检出能力 ⇒ 与其它直接调判定点的用例同档。
+    "tests/test_research_products.py",
     # 第 47 轮:批准状态用例改为走唯一的写入者(record_approval)⇒ 它直接调用判定点
     "tests/test_research_mcp.py",
     # Issue #57:research profile 白名单检查器(`tools/research_mcp/profile_check.py`,
