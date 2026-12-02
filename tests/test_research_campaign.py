@@ -102,6 +102,22 @@ def test_unreadable_submissions_file_fails_closed(paths):
     assert steps.submitted == [] and report.halted_reason
 
 
+@pytest.mark.parametrize("at", ["NaN", "Infinity", "-Infinity", '"x"', "true", "null"])
+def test_a_non_finite_or_non_numeric_timestamp_fails_closed(paths, at):
+    """NaN 会让「在窗口内」的比较恒为假——悄悄少算已提交数而放行。读不懂的时间戳一律当不可读。"""
+    row = '{"at": %s, "name": "a.py", "sha256": "%s"}' % (at, "0" * 64)
+    paths.submissions_file.write_text(row + chr(10), encoding="utf-8")
+    steps = FakeSteps([result()])
+    report = run(["a"], steps, paths)
+    assert steps.submitted == [] and "提交记录不可读" in report.halted_reason
+
+
+def test_a_future_timestamp_counts_as_used(paths):
+    write_submissions(paths.submissions_file, [NOW + 10_000] * 20)           # 时钟漂移:宁可多算
+    steps = FakeSteps([result()])
+    assert run(["a"], steps, paths).halted_reason and steps.submitted == []
+
+
 # ---------- 预算(用户决定:默认无战役上限) ----------
 
 def test_no_campaign_cap_by_default_runs_every_idea(paths):

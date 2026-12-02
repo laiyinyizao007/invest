@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -89,8 +90,8 @@ def quota_used(submissions_file: Path, now: float, window_hours: float) -> int:
             if not line.strip():
                 continue
             at = json.loads(line)["at"]
-            if not isinstance(at, (int, float)) or isinstance(at, bool):
-                raise ValueError("at 不是数字")
+            if not isinstance(at, (int, float)) or isinstance(at, bool) or not math.isfinite(at):
+                raise ValueError("at 不是有限数字")         # NaN 会让「窗口内」判断恒假、少算已提交数而放行
             if now - float(at) < window:
                 used += 1
     except (OSError, ValueError, KeyError, TypeError) as exc:
