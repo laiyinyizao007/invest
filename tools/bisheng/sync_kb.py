@@ -62,13 +62,46 @@ def _list_files(bs, token) -> list[dict]:
         page += 1
 
 
-def _upload(bs, token, root: Path, rel: str) -> str:
+def check_target_kb(bs, token) -> str:
+    """核对**目标库的名字**与本工具期望的一致;不一致就拒绝继续(fail-closed)。
+
+    背景:目标库的 id 是硬编码的,而毕昇实例里的库会被重建、id 会漂移。
+    曾出现过 `KNOWLEDGE_ID=5` 实际指向「dataelem团队知识」(公司团队库)、
+    而目标「invest-研究资料」是 id 2 的情况——不核对名字的话,下一次 `--apply`
+    就会把**仓库的研究文档传进公司团队库**。id 对、名字不对,一律拒绝。
+    """
+    r = bs._req("GET", "/knowledge/space/list", token=token)
+    rows = (r.get("data") or {}).get("data")
+    if not isinstance(rows, list):
+        raise SystemExit(f"读不到知识库列表: {r.get('status_code')} {r.get('status_message')}")
+    hit = [k for k in rows if str(k.get("id")) == str(rk.KNOWLEDGE_ID)]
+    if not hit:
+        raise SystemExit(f"本机毕昇里没有 id={rk.KNOWLEDGE_ID} 的知识库(现有:"
+                         + ", ".join(f"{k.get('id')}:{k.get('name')}" for k in rows) + ")")
+    name = hit[0].get("name")
+    if name != rk.KB_NAME:
+        raise SystemExit(f"目标库 id={rk.KNOWLEDGE_ID} 的名字是 {name!r},本工具期望 {rk.KB_NAME!r};"
+                         "拒绝继续——往名字不对的库里传仓库文档就是泄密。")
+    return str(name)
+
+
+def _upload(bs, token, root: Path, rel: str) -> tuple[str, str]:
+    """上传一份文档,返回 (file_path, preview_upload_ref)。
+
+    毕昇 3.1 起,入库接口只认**服务端签发的上传引用**(`preview_upload_ref`):
+    只给 file_path 会得到 404(「没有这条上传记录」)。这个引用由上传接口签发,
+    必须原样带回给入库接口。
+    """
     name = rk.kb_name(rel)
     r = bs.multipart(f"/knowledge/upload/{rk.KNOWLEDGE_ID}", {"file": (name, rk.normalized_bytes(root / rel), "text/markdown")}, token)
-    path = (r.get("data") or {}).get("file_path")
+    data = r.get("data") or {}
+    path = data.get("file_path")
     if not path:
         raise SystemExit(f"上传 {name} 失败: {r.get('status_code')} {r.get('status_message')}")
-    return path
+    ref = data.get("preview_upload_ref")
+    if not ref:
+        raise SystemExit(f"上传 {name} 没有拿到 preview_upload_ref(毕昇 3.1 起入库必须带它),不继续。")
+    return path, ref
 
 
 def _commit(root: Path) -> str:
@@ -79,6 +112,7 @@ def _commit(root: Path) -> str:
 def apply(root: Path, prune: bool) -> int:
     import bs                                                    # 惰性导入:纯函数部分不依赖 rsa/dotenv
     token = bs.login()
+    check_target_kb(bs, token)                                   # 先核对目标库的名字:名字不对就不许往里传
     plan = make_plan(root, _list_files(bs, token))
     todo = plan["add"] + plan["replace"]
     manifest_path = rk.default_manifest_path(DATA_ROOT)
@@ -90,8 +124,10 @@ def apply(root: Path, prune: bool) -> int:
             if r.get("status_code") != 200:
                 raise SystemExit(f"删除旧版 {item['name']}(id {old}) 失败: {r.get('status_code')} {r.get('status_message')}")
     if todo:
-        paths = [_upload(bs, token, root, item["path"]) for item in todo]
-        r = bs._req("POST", "/knowledge/process", {"knowledge_id": rk.KNOWLEDGE_ID, "file_list": [{"file_path": p} for p in paths]}, token=token)
+        uploaded = [_upload(bs, token, root, item["path"]) for item in todo]
+        r = bs._req("POST", "/knowledge/process", {"knowledge_id": rk.KNOWLEDGE_ID,
+                                                 "file_list": [{"file_path": p, "preview_upload_ref": ref}
+                                                               for p, ref in uploaded]}, token=token)
         if r.get("status_code") != 200:
             raise SystemExit(f"提交入库失败: {r.get('status_code')} {r.get('status_message')}")
     deadline = time.time() + POLL_SECONDS
@@ -139,7 +175,9 @@ def main(argv: list[str]) -> int:
     if "--apply" in argv:
         return apply(ROOT, prune="--prune" in argv)
     import bs
-    plan = make_plan(ROOT, _list_files(bs, bs.login()))
+    token = bs.login()
+    check_target_kb(bs, token)                                   # 预演同样先核对:预演给错库的结论一样没用
+    plan = make_plan(ROOT, _list_files(bs, token))
     for key, label in (("add", "新增"), ("replace", "替换"), ("keep", "保留(哈希一致)"), ("extra", "白名单外(默认不动)")):
         print(f"{label}:", [i["name"] for i in plan[key]] or "无")
     return 0
