@@ -17,7 +17,7 @@ import json
 import os
 from pathlib import Path
 
-KNOWLEDGE_ID = 5
+KNOWLEDGE_ID = 2
 KB_NAME = "invest-研究资料"
 MANIFEST_VERSION = 1
 
@@ -92,6 +92,10 @@ def staleness(root: Path, manifest_path: Path | None = None, whitelist=WHITELIST
     if not isinstance(manifest, dict) or manifest.get("version") != MANIFEST_VERSION \
             or manifest.get("knowledge_id") != KNOWLEDGE_ID or not isinstance(manifest.get("files"), list):
         return ["知识库清单格式不对或指向别的库,请重新同步"]
+    if manifest.get("kb_name") != KB_NAME:
+        # 名字与 id 必须同时对上:曾出现过「清单记的是 A 库的名字、id 却指向 B 库」,
+        # 而旧检查只比 id 与自己比 ⇒ 永远发现不了,下一次同步就会把仓库文档传进**别的库**。
+        return [f"知识库清单里的库名({manifest.get('kb_name')!r})与本工具的目标库({KB_NAME!r})不一致,请重新同步"]
     recorded = {}
     for f in manifest["files"]:
         if not (isinstance(f, dict) and isinstance(f.get("path"), str) and isinstance(f.get("sha256"), str)):

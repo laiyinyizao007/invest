@@ -158,6 +158,8 @@ def test_a_failed_apply_invalidates_the_manifest_instead_of_leaving_a_false_all_
 
         @staticmethod
         def _req(method, path, body=None, token=None, **kw):
+            if method == "GET" and path.startswith("/knowledge/space/list"):
+                return {"data": {"data": [{"id": rk.KNOWLEDGE_ID, "name": rk.KB_NAME}]}}
             if method == "GET":
                 return {"data": {"data": [{"id": 2, "file_name": "b.md", "md5": "old", "status": 2}]}}
             deleted.append(path)
@@ -190,6 +192,8 @@ def test_failed_prune_does_not_write_a_manifest(repo, monkeypatch, tmp_path):
 
         @staticmethod
         def _req(method, path, body=None, token=None, **kw):
+            if method == "GET" and path.startswith("/knowledge/space/list"):
+                return {"data": {"data": [{"id": rk.KNOWLEDGE_ID, "name": rk.KB_NAME}]}}
             return {"data": {"data": live}} if method == "GET" else {"status_code": 500}
 
     monkeypatch.setitem(sys.modules, "bs", FakeBs)
@@ -208,3 +212,62 @@ def test_stale_message_names_the_manifest_location_and_code_root(tmp_path):
 def test_drive_letter_paths_are_rejected_as_invalid_whitelist_entries():
     with pytest.raises(ValueError):
         rk.check_whitelist(("C:/x.md",))
+
+
+def test_the_target_kb_name_must_match_before_anything_is_uploaded(monkeypatch):
+    """codex 复核 Critical:目标库的 id 是硬编码的,毕昇里库被重建后 id 会漂移。
+    曾出现 `KNOWLEDGE_ID=5` 实际指向公司团队库「dataelem团队知识」——
+    再跑一次 `--apply` 就会把**仓库的研究文档传进公司团队库**。
+    id 对、名字不对 ⇒ 必须在上传前拒绝。"""
+    calls = []
+
+    class FakeBs:
+        @staticmethod
+        def login():
+            return "t"
+
+        @staticmethod
+        def _req(method, path, body=None, token=None, **kw):
+            calls.append((method, path))
+            if path.startswith("/knowledge/space/list"):
+                return {"data": {"data": [{"id": rk.KNOWLEDGE_ID, "name": "别人的库"},
+                                           {"id": 99, "name": "invest-研究资料"}]}}
+            return {"data": {"data": []}}
+
+    monkeypatch.setitem(sys.modules, "bs", FakeBs)
+    with pytest.raises(SystemExit) as exc:
+        sync_kb.check_target_kb(FakeBs, "t")
+    assert "拒绝继续" in str(exc.value)
+
+
+def test_a_kb_id_that_does_not_exist_at_all_is_refused(monkeypatch):
+    class FakeBs:
+        @staticmethod
+        def _req(method, path, body=None, token=None, **kw):
+            return {"data": {"data": [{"id": 1, "name": "别的库"}]}}
+
+    with pytest.raises(SystemExit) as exc:
+        sync_kb.check_target_kb(FakeBs, "t")
+    assert "没有" in str(exc.value)
+
+
+def test_the_matching_kb_name_passes(monkeypatch):
+    class FakeBs:
+        @staticmethod
+        def _req(method, path, body=None, token=None, **kw):
+            return {"data": {"data": [{"id": rk.KNOWLEDGE_ID, "name": rk.KB_NAME}]}}
+
+    assert sync_kb.check_target_kb(FakeBs, "t") == rk.KB_NAME
+
+
+def test_the_manifest_must_name_the_same_kb_as_the_tool(monkeypatch, tmp_path):
+    """清单记的库名与本工具期望的不一致 ⇒ 判过期(fail-closed),不静默放行。"""
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True, exist_ok=True)
+    (repo / "docs" / "a.md").write_text("# A\n", encoding="utf-8")
+    manifest = tmp_path / "kb_manifest.json"
+    m = rk.build_manifest(repo, [{"path": "docs/a.md", "kb_file_id": 1}], "abc", "2026-12-02T00:00:00+00:00", ("docs/a.md",))
+    m["kb_name"] = "别的库"
+    manifest.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+    problems = rk.staleness(repo, manifest, ("docs/a.md",))
+    assert problems and "库名" in problems[0]
