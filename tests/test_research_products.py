@@ -398,7 +398,18 @@ def _sig_value(flow, node_id):
     return node["data"]["group_params"][0]["params"][0]["value"]
 
 
+LIVE_RULE_10 = "\n10. 【可用接口】self.am 上只有这些指标方法:sma / ema / rsi / atr / boll / donchian。"
 OLD = "你是量化研究员,为玉米(DCE)期货写策略。旧格式:class Candidate(TrendAtr15mStrategy)" + pb.RULE_TEXT
+OLD_LIVE = "你是量化研究员,为玉米(DCE)期货写策略。旧格式:class Candidate(TrendAtr15mStrategy)" + LIVE_RULE_10 + pb.RULE_TEXT
+
+
+def test_patch_keeps_the_live_only_rule_10_and_rule_11():
+    """线上有 build_v3 里没有的规则 10(手工加的):补丁必须原样保留它,不能因为「规则 11 之前都替换」而吞掉。"""
+    flow = _sig_flow(OLD_LIVE)
+    assert pcf.apply_candidate_format(flow) == ["llm_code.system_prompt"]
+    new = _sig_value(flow, "llm_code")
+    assert new == psf.SYSTEM_CODE_SIGNAL + LIVE_RULE_10 + pb.RULE_TEXT
+    assert pcf.apply_candidate_format(flow) == []
 
 
 def test_patch_replaces_only_the_part_before_rule_11_and_is_idempotent():

@@ -13,8 +13,14 @@ from dotenv import dotenv_values
 BASE = "http://127.0.0.1:7860/api/v1"
 ENV = dotenv_values(r"C:\Dev\projects\bisheng-rs\bisheng\docker\.env")
 
+# 毕昇 3.1 起超管写操作要先选「管理租户」并在请求头带上它(否则 19703)。login() 选好后记在这里;旧版没有这个接口则保持 None。
+_TENANT = {"id": None}
+
+
 def _req(method, path, body=None, token=None, headers=None, raw=None):
     h = dict(headers or {})
+    if _TENANT["id"] is not None:
+        h.setdefault("X-Management-Tenant", str(_TENANT["id"]))
     data = raw
     if body is not None:
         data = json.dumps(body).encode()
@@ -41,6 +47,8 @@ def login():
     token = (res.get("data") or {}).get("access_token")
     if not token:
         raise SystemExit(f"login failed: {res.get('status_code')} {res.get('status_message')}")
+    scope = _req("POST", "/admin/tenant-scope", {"tenant_id": 1}, token=token)    # 3.1:选默认租户为管理租户;旧版 404 则忽略
+    _TENANT["id"] = 1 if scope.get("status_code") == 200 else None
     return token
 
 def multipart(path, fields_files, token):
