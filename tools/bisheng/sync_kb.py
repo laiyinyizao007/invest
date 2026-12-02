@@ -85,13 +85,23 @@ def check_target_kb(bs, token) -> str:
     return str(name)
 
 
-def _upload(bs, token, root: Path, rel: str) -> str:
+def _upload(bs, token, root: Path, rel: str) -> tuple[str, str]:
+    """上传一份文档,返回 (file_path, preview_upload_ref)。
+
+    毕昇 3.1 起,入库接口只认**服务端签发的上传引用**(`preview_upload_ref`):
+    只给 file_path 会得到 404(「没有这条上传记录」)。这个引用由上传接口签发,
+    必须原样带回给入库接口。
+    """
     name = rk.kb_name(rel)
     r = bs.multipart(f"/knowledge/upload/{rk.KNOWLEDGE_ID}", {"file": (name, rk.normalized_bytes(root / rel), "text/markdown")}, token)
-    path = (r.get("data") or {}).get("file_path")
+    data = r.get("data") or {}
+    path = data.get("file_path")
     if not path:
         raise SystemExit(f"上传 {name} 失败: {r.get('status_code')} {r.get('status_message')}")
-    return path
+    ref = data.get("preview_upload_ref")
+    if not ref:
+        raise SystemExit(f"上传 {name} 没有拿到 preview_upload_ref(毕昇 3.1 起入库必须带它),不继续。")
+    return path, ref
 
 
 def _commit(root: Path) -> str:
@@ -114,8 +124,10 @@ def apply(root: Path, prune: bool) -> int:
             if r.get("status_code") != 200:
                 raise SystemExit(f"删除旧版 {item['name']}(id {old}) 失败: {r.get('status_code')} {r.get('status_message')}")
     if todo:
-        paths = [_upload(bs, token, root, item["path"]) for item in todo]
-        r = bs._req("POST", "/knowledge/process", {"knowledge_id": rk.KNOWLEDGE_ID, "file_list": [{"file_path": p} for p in paths]}, token=token)
+        uploaded = [_upload(bs, token, root, item["path"]) for item in todo]
+        r = bs._req("POST", "/knowledge/process", {"knowledge_id": rk.KNOWLEDGE_ID,
+                                                 "file_list": [{"file_path": p, "preview_upload_ref": ref}
+                                                               for p, ref in uploaded]}, token=token)
         if r.get("status_code") != 200:
             raise SystemExit(f"提交入库失败: {r.get('status_code')} {r.get('status_message')}")
     deadline = time.time() + POLL_SECONDS
