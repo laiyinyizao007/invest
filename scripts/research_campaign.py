@@ -63,6 +63,7 @@ class Report:
     submitted: int = 0
     results: list = field(default_factory=list)
     finalists: list = field(default_factory=list)
+    unresolved: list = field(default_factory=list)       # 已提交但没等到(或没核对完)结果的 run_id:留给人对账
     halted_reason: str | None = None
     trials_before: int | None = None
     trials_after: int | None = None
@@ -72,6 +73,8 @@ class Report:
         passed = [r for r in self.results if r["passed"]]
         lines.append(f"未通过 {len(self.results) - len(passed)} 个;出现过门槛(入围,待人工与后续独立确认){len(passed)} 个。")
         lines.append(f"试验账本累计(DSR 分母):战役前 {self.trials_before},战役后 {self.trials_after}。")
+        if self.unresolved:
+            lines.append(f"已提交但结果未核对完的 run_id(请人工对账):{', '.join(self.unresolved)}")
         if self.halted_reason:
             lines.append(f"停止原因:{self.halted_reason}")
         lines.append("本报告不构成「可上线」的结论;未通过的候选不触发加预算、放宽门槛或调参重来。")
@@ -90,8 +93,8 @@ def quota_used(submissions_file: Path, now: float, window_hours: float) -> int:
             if not line.strip():
                 continue
             at = json.loads(line)["at"]
-            if not isinstance(at, (int, float)) or isinstance(at, bool) or not math.isfinite(at):
-                raise ValueError("at 不是有限数字")         # NaN 会让「窗口内」判断恒假、少算已提交数而放行
+            if not isinstance(at, (int, float)) or isinstance(at, bool) or not math.isfinite(at) or at < 0:
+                raise ValueError("at 不是有限的非负数字")         # NaN 会让「窗口内」判断恒假、少算已提交数而放行
             if now - float(at) < window:
                 used += 1
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -102,6 +105,8 @@ def quota_used(submissions_file: Path, now: float, window_hours: float) -> int:
 def preflight(camp: Campaign, paths: Paths, quota: Quota, now: float, submitted: int) -> list[str]:
     """返回不过的原因(中文);空列表 = 可以提交下一个。**任何一项读不了都算不过**。"""
     problems: list[str] = []
+    if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        problems.append("时钟读数异常(非有限数字),额度窗口无法计算")      # NaN 会让窗口判断恒假而放行
     if Path(paths.stop_file).exists():
         problems.append("STOP 急停文件存在")
     try:
@@ -143,15 +148,19 @@ def run_campaign(ideas, camp: Campaign, paths: Paths, quota: Quota, steps: Steps
         if problems:
             report.halted_reason = ";".join(problems)
             break
+        run_id = None
         try:
             run_id = steps.submit(idea)
             report.submitted += 1
             result = steps.wait(run_id)
-        except Exception as exc:                                 # noqa: BLE001 - 提交/等待失败:停,不重试、不跳过
+        except Exception as exc:
+            if run_id is not None:
+                report.unresolved.append(run_id)                                 # noqa: BLE001 - 提交/等待失败:停,不重试、不跳过
             report.halted_reason = f"{type(exc).__name__}: {exc}"
             break
         problem = _check_result(result, camp)
         if problem:
+            report.unresolved.append(run_id)
             report.halted_reason = problem
             break
         report.results.append({"run_id": run_id, "key": result["key"], "passed": result["passed"]})

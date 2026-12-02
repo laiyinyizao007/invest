@@ -199,4 +199,48 @@ def test_report_records_the_trial_denominator_before_and_after(paths, tmp_path):
 def test_report_text_never_suggests_running_more_rounds(paths):
     steps = FakeSteps([result()])
     text = run(["a"], steps, paths).text()
-    assert "再多跑" not in text and "没过" in text or "未通过" in text
+    assert "再多跑" not in text and "再来几轮" not in text
+    assert "未通过" in text and "不构成" in text
+
+
+def test_wait_exception_after_a_successful_submit_is_counted_and_reported(paths):
+    class WaitBoom(FakeSteps):
+        def wait(self, run_id):
+            raise TimeoutError("等结果超时")
+
+    steps = WaitBoom([])
+    report = run(["a", "b"], steps, paths)
+    assert steps.submitted == ["a"] and report.submitted == 1                 # 已提交就算一次,不重试、不跳过
+    assert report.unresolved == ["run-1"] and "run-1" in report.text()        # 孤儿 run_id 留给人对账
+
+
+def test_an_unusable_result_also_leaves_its_run_id_for_reconciliation(paths):
+    steps = FakeSteps([result(key="C15")])
+    report = run(["a"], steps, paths)
+    assert report.unresolved == ["run-1"]
+
+
+@pytest.mark.parametrize("bad_now", [float("nan"), float("inf"), float("-inf"), None, "1", True])
+def test_a_bad_clock_reading_halts_instead_of_disabling_the_quota(paths, bad_now):
+    steps = FakeSteps([result()])
+    report = rcamp.run_campaign(["a"], rcamp.Campaign(product_key=KEY), paths, QUOTA, steps, clock=lambda: bad_now)
+    assert steps.submitted == [] and "时钟" in report.halted_reason
+
+
+def test_a_negative_timestamp_is_unreadable_not_expired(paths):
+    write_submissions(paths.submissions_file, [-5.0])
+    steps = FakeSteps([result()])
+    assert steps.submitted == [] and "提交记录不可读" in run(["a"], steps, paths).halted_reason
+
+
+def test_the_window_boundary_matches_the_gateway(paths):
+    """网关用 `now - at < window`:恰好等于窗口的那条已经不算。驱动器必须同一口径,否则两边对额度的认识不一致。"""
+    write_submissions(paths.submissions_file, [NOW - 24 * 3600, NOW - 24 * 3600 + 1])
+    assert rcamp.quota_used(paths.submissions_file, NOW, 24) == 1
+
+
+def test_a_zero_quota_limit_blocks_everything(paths):
+    steps = FakeSteps([result()])
+    report = rcamp.run_campaign(["a"], rcamp.Campaign(product_key=KEY), paths, rcamp.Quota(limit=0, window_hours=24), steps,
+                                clock=lambda: NOW)
+    assert steps.submitted == [] and "额度" in report.halted_reason
