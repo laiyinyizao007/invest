@@ -342,3 +342,96 @@ def test_apply_plan_keeps_the_live_representation_of_extra_and_api_params(live_i
 
     assert isinstance(child["extra"], str) == live_is_string and isinstance(child["api_params"], str) == live_is_string
     assert gtp._norm(child["extra"]) == extra_new
+
+
+# ---------- Issue #29 S1 T3.3:新候选格式的写码提示词与线上补丁脚本 ----------
+# 最要紧的一条:提示词里教的示例必须被框架自己接受(AST 声明解析 + 静态筛查),
+# 否则切换之后模型照着示例写出的候选会全部被拒,而我们还以为切换成功了。
+
+import patch_candidate_format as pcf  # noqa: E402
+import prompt_signal_format as psf  # noqa: E402
+import research_candidate_spec as spec_mod  # noqa: E402
+import research_sandbox as rs  # noqa: E402
+
+
+def _example_source() -> str:
+    text = psf.SYSTEM_CODE_SIGNAL
+    start = text.index("from candidate.signal_template import SignalTemplate")
+    end = text.index("\n3. 绝对不要导入")
+    return text[start:end].strip() + "\n"
+
+
+def test_the_example_taught_by_the_prompt_is_accepted_by_the_framework():
+    spec = spec_mod.parse_spec(_example_source())
+    assert spec.class_name == "Candidate"
+    assert sorted(spec.param_grid) == ["atr_mult", "breakout_n", "slow_window"]            # 恰好三个轴
+    assert all(3 <= len(v) <= 10 and list(v) == sorted(set(v)) for v in spec.param_grid.values())   # 3~10 个严格递增
+    cfg = rc.load()
+    findings = rs.screen_source(_example_source(), cfg["screening"]["extra_forbidden_modules"],
+                                cfg["screening"]["extra_forbidden_calls"],
+                                list(cfg["screening"]["allowed_modules"]) + ["candidate"])
+    assert findings == []
+
+
+def test_the_prompt_teaches_the_new_format_and_not_the_old_one():
+    text = psf.SYSTEM_CODE_SIGNAL
+    assert "from candidate.signal_template import SignalTemplate" in text and "class Candidate(SignalTemplate)" in text
+    assert "字面量" in text
+    assert "TrendAtr15mStrategy" not in text and "strategies.trend_atr" not in text      # 旧基类一个字都不留
+    assert "SignalTemplate.parameters +" not in text.replace("不要**写成 SignalTemplate.parameters + [...]", "")   # 不教拼接写法
+    assert "np." not in text and "numpy" not in text                                      # 另有测试禁止提示词依赖 numpy
+
+
+def _sig_flow(system_prompt):
+    def node(node_id, params):
+        return {"data": {"id": node_id, "group_params": [{"name": "p", "params": params}]}}
+
+    return {"nodes": [
+        node("llm_name", [{"key": "system_prompt", "value": "你是命名助手。"}]),
+        node("llm_code", [{"key": "system_prompt", "value": system_prompt}]),
+        node("tool_eval", [{"key": "strategy", "value": ""}]),
+    ]}
+
+
+def _sig_value(flow, node_id):
+    node = next(n for n in flow["nodes"] if n["data"]["id"] == node_id)
+    return node["data"]["group_params"][0]["params"][0]["value"]
+
+
+LIVE_RULE_10 = "\n10. 【可用接口】self.am 上只有这些指标方法:sma / ema / rsi / atr / boll / donchian。"
+OLD = "你是量化研究员,为玉米(DCE)期货写策略。旧格式:class Candidate(TrendAtr15mStrategy)" + pb.RULE_TEXT
+OLD_LIVE = "你是量化研究员,为玉米(DCE)期货写策略。旧格式:class Candidate(TrendAtr15mStrategy)" + LIVE_RULE_10 + pb.RULE_TEXT
+
+
+def test_patch_keeps_the_live_only_rule_10_and_rule_11():
+    """线上有 build_v3 里没有的规则 10(手工加的):补丁必须原样保留它,不能因为「规则 11 之前都替换」而吞掉。"""
+    flow = _sig_flow(OLD_LIVE)
+    assert pcf.apply_candidate_format(flow) == ["llm_code.system_prompt"]
+    new = _sig_value(flow, "llm_code")
+    assert new == psf.SYSTEM_CODE_SIGNAL + LIVE_RULE_10 + pb.RULE_TEXT
+    assert pcf.apply_candidate_format(flow) == []
+
+
+def test_patch_replaces_only_the_part_before_rule_11_and_is_idempotent():
+    flow = _sig_flow(OLD)
+    assert pcf.apply_candidate_format(flow) == ["llm_code.system_prompt"]
+    new = _sig_value(flow, "llm_code")
+    assert new == psf.SYSTEM_CODE_SIGNAL + pb.RULE_TEXT                    # 规则 11 及其后原样保留
+    assert "TrendAtr15mStrategy" not in new
+    assert _sig_value(flow, "llm_name") == "你是命名助手。"                      # 不动别的节点
+    assert pcf.apply_candidate_format(flow) == []                          # 幂等
+    assert _sig_value(flow, "llm_code") == new
+
+
+@pytest.mark.parametrize("bad", ["随便什么别的提示词" + pb.RULE_TEXT,                    # 开头被改过(线上漂移)
+                                 "你是量化研究员,没有规则十一"])                          # 找不到规则 11 起点
+def test_patch_refuses_a_drifted_live_prompt(bad):
+    flow = _sig_flow(bad)
+    with pytest.raises(ValueError):
+        pcf.apply_candidate_format(flow)
+    assert _sig_value(flow, "llm_code") == bad                                 # 拒绝时不改动
+
+
+def test_patch_refuses_when_the_node_or_param_is_missing():
+    with pytest.raises(ValueError):
+        pcf.apply_candidate_format({"nodes": [{"data": {"id": "llm_name", "group_params": []}}]})

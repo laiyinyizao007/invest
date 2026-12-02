@@ -103,6 +103,9 @@ MUTATIONS: tuple[Mutation, ...] = (
     ("把 tests/test_research_mcp.py 移出不可降级",
      CD_REL, '"tests/test_research_mcp.py",', '    # (moved by mutation)',
      "tests/test_research_mcp.py", "never_downgrade"),
+    ("把 tests/test_research_products.py 移出不可降级",
+     CD_REL, '"tests/test_research_products.py",', '    # (moved by mutation)',
+     "tests/test_research_products.py", "never_downgrade"),
     # 第 48 轮:分档器自身与 CI 侧「真的跑了吗」闸门这一族。
     # 它们共同决定「一条防线没跑」会不会被发现——把它们降级到研究域,
     # 就等于让"削弱检出能力"的改动免走完整流程。

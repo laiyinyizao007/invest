@@ -211,6 +211,7 @@ python tools/check_mutations.py --verify   # 另核对「本表的变异集合 =
 | 把 `scripts/research_ledger.py` 移出不可降级 | `scripts/research_ledger.py` |
 | 把 `tests/test_fs_capability_closure.py` 移出不可降级 | `tests/test_fs_capability_closure.py` |
 | 把 `tests/test_research_mcp.py` 移出不可降级 | `tests/test_research_mcp.py` |
+| 把 `tests/test_research_products.py` 移出不可降级 | `tests/test_research_products.py` |
 | 把 `tools/check_domain.py` 移出不可降级 | `tools/check_domain.py` |
 | 把 `tools/check_ci_ran.py` 移出不可降级 | `tools/check_ci_ran.py` |
 | 把 `tools/check_guard_mutations.py` 移出不可降级 | `tools/check_guard_mutations.py` |
@@ -375,6 +376,7 @@ Issue #31(候选能力收口)给仓库引入了三个新模块,并让一个既�
 | `scripts/research_ledger.py` | 上面那个入口的 CLI 把手 | 同上 |
 | `tests/test_fs_capability_closure.py` | 核心防线套件,直接调 `screen_source` / `record_approval` | 调用关系探针 |
 | `tests/test_research_mcp.py` | 批准状态用例改为走 `record_approval`(唯一写入者) | 调用关系探针 |
+| `tests/test_research_products.py` | Issue #29 候选格式补丁的用例,**直接调** `screen_source`(验证新提示词产出的候选真的过静态筛查) | 调用关系探针 |
 
 两条不变量**各自覆盖一半**,剩下的靠**人工清单 + 点名断言**——这是本 ADR 一贯的
 「图找得到的归图,图找不到的归清单,两层都要有」。
